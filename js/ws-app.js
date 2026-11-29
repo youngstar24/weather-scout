@@ -812,7 +812,7 @@
       <p>「追景地图 WeatherScout」Demo：没有目的地也能出发——选择日期与想看的天气/景观，在全国地图上按发生概率点亮区域，反向挑选目的地。本页为 PRD 里程碑 M1 的可交互原型，定位是<b>出行参考的概率分析工具</b>，非官方气象预报。</p>
       <h3>数据来源（真实抓取）</h3>
       <ul>
-        <li>天气预报：<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>（免费非商业、无需 Key，署名许可 <b>CC BY 4.0</b>，商用需向其购买授权），逐日 16 天 + 逐小时，时区 Asia/Shanghai；本页缓存生成于 <b>${esc((C.generatedAt || '').replace('T', ' ').slice(0, 16))} UTC</b>，可点右上角「刷新」实时重取。</li>
+        <li>天气预报：<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>（免费非商业、无需 Key，署名许可 <b>CC BY 4.0</b>，商用需向其购买授权），逐日 16 天 + 逐小时，时区 Asia/Shanghai；本页缓存生成于 <b>${esc(bjTime(C.generatedAt))}（北京时间）</b>，可点右上角「刷新」实时重取。</li>
         <li>底图瓦片：高德地图（演示用途；坐标为 GCJ-02，与 WGS84 存在约数百米偏移，全国尺度下不影响判读）。生产阶段将接入合规授权底图。</li>
         <li>海拔：Open-Meteo 返回的模型地形海拔；光污染/景区类型：自建种子数据（静态分级，近似值）。</li>
       </ul>
@@ -909,6 +909,15 @@
   }
 
   /* ================= 总刷新 ================= */
+  /** ISO 时间 → 北京时间字符串（固定 UTC+8，与访客本地时区无关） */
+  function bjTime(iso) {
+    const d = new Date(iso);
+    if (isNaN(d)) return iso || '';
+    const t = new Date(d.getTime() + 8 * 3600 * 1000);
+    const p = n => String(n).padStart(2, '0');
+    return `${t.getUTCFullYear()}-${p(t.getUTCMonth() + 1)}-${p(t.getUTCDate())} ${p(t.getUTCHours())}:${p(t.getUTCMinutes())}`;
+  }
+
   function update() {
     renderChips();
     renderDateAxis();
@@ -919,7 +928,7 @@
     renderCandidates();
     renderEmpty();
     updateFilterHit();
-    $('#dataStamp').textContent = `数据更新：${(C.generatedAt || '').replace('T', ' ').slice(0, 16)} UTC（Open-Meteo 真实抓取）`;
+    $('#dataStamp').textContent = `数据更新：${bjTime(C.generatedAt)}（北京时间）· Open-Meteo 真实抓取`;
     if (S.drawerLoc && $('#drawer').classList.contains('open')) openDetail(S.drawerLoc);
   }
 
