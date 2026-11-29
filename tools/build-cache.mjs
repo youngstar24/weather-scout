@@ -97,28 +97,35 @@ function pointInRing(pt, ring) {
   return inside;
 }
 async function loadLandmask() {
-  const url = 'https://registry.npmmirror.com/echarts/4.9.0/files/map/json/china.json';
-  try {
-    const gj = await fetchWithRetry(url, 2);
-    const scale = gj.UTF8Scale == null ? 1024 : gj.UTF8Scale;
-    const polys = []; // 每个 poly = [外环, 内环(洞)...]，环为 [[lon,lat],...]
-    for (const f of gj.features || []) {
-      const g = f.geometry;
-      if (!g || !g.coordinates || !g.coordinates.length) continue;
-      if (g.type === 'Polygon') {
-        polys.push(g.coordinates.map((ringStr, ri) => decodeEchartsRing(ringStr, g.encodeOffsets[ri], scale)));
-      } else if (g.type === 'MultiPolygon') {
-        g.coordinates.forEach((poly, pi) => {
-          polys.push(poly.map((ringStr, ri) => decodeEchartsRing(ringStr, g.encodeOffsets[pi][ri], scale)));
-        });
+  // 多源容错：GitHub Actions 等海外环境访问 npmmirror 可能超时，自动降级到 jsdelivr
+  const urls = [
+    'https://registry.npmmirror.com/echarts/4.9.0/files/map/json/china.json',
+    'https://cdn.jsdelivr.net/npm/echarts@4.9.0/map/json/china.json',
+  ];
+  for (const url of urls) {
+    try {
+      const gj = await fetchWithRetry(url, 2);
+      const scale = gj.UTF8Scale == null ? 1024 : gj.UTF8Scale;
+      const polys = []; // 每个 poly = [外环, 内环(洞)...]，环为 [[lon,lat],...]
+      for (const f of gj.features || []) {
+        const g = f.geometry;
+        if (!g || !g.coordinates || !g.coordinates.length) continue;
+        if (g.type === 'Polygon') {
+          polys.push(g.coordinates.map((ringStr, ri) => decodeEchartsRing(ringStr, g.encodeOffsets[ri], scale)));
+        } else if (g.type === 'MultiPolygon') {
+          g.coordinates.forEach((poly, pi) => {
+            polys.push(poly.map((ringStr, ri) => decodeEchartsRing(ringStr, g.encodeOffsets[pi][ri], scale)));
+          });
+        }
       }
+      console.log(`陆地掩膜：已加载中国边界并解码（${polys.length} 个多边形，源：${url}）`);
+      return { polys, source: `echarts-china-json (${url}, UTF8 已解码)` };
+    } catch (e) {
+      console.warn(`掩膜源失败：${url}（${e.message}）`);
     }
-    console.log(`陆地掩膜：已加载中国边界并解码（${polys.length} 个多边形）`);
-    return { polys, source: 'echarts-china-json (npmmirror, UTF8 已解码)' };
-  } catch (e) {
-    console.warn(`陆地掩膜加载失败（${e.message}），将保留全部格点。`);
-    return { polys: null, source: 'none' };
   }
+  console.warn('所有掩膜源均失败，将保留全部格点。');
+  return { polys: null, source: 'none' };
 }
 function isLand(mask, lat, lon) {
   if (!mask.polys) return true;

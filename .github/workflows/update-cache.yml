@@ -1,0 +1,42 @@
+name: 每日刷新天气快照
+
+# 每天北京时间 07:00（UTC 23:00）重新抓取 Open-Meteo 全量数据，
+# 生成新的 data/ws-cache.js 并自动提交推送 → Cloudflare Pages 自动部署。
+# 快照无变化时跳过提交。可手动触发（workflow_dispatch）。
+
+on:
+  schedule:
+    - cron: '0 23 * * *' # UTC 23:00 = 北京时间 07:00
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-cache
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 抓取 Open-Meteo 并重建快照
+        run: node tools/build-cache.mjs
+
+      - name: 有变化则提交推送
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --staged --quiet; then
+            echo "快照无变化，跳过提交"
+          else
+            git commit -m "chore: 每日自动刷新天气快照 ($(date -u +%FT%TZ))"
+            git push
+          fi

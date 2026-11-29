@@ -843,7 +843,7 @@
   const DAILY_VARS = ['weather_code', 'temperature_2m_max', 'temperature_2m_min', 'apparent_temperature_max', 'apparent_temperature_min', 'precipitation_probability_max', 'precipitation_sum', 'snowfall_sum', 'sunrise', 'sunset', 'uv_index_max'];
   const HOURLY_VARS = ['temperature_2m', 'relative_humidity_2m', 'precipitation_probability', 'snowfall', 'cloud_cover', 'cloud_cover_low', 'cloud_cover_mid', 'visibility'];
 
-  async function refreshData() {
+  async function refreshData(silent = false) {
     if (S.refreshing) return;
     S.refreshing = true;
     const btn = $('#btnRefresh');
@@ -888,10 +888,10 @@
       if (times.daily) C.dailyTime = times.daily;
       if (times.hourly) C.hourlyTime = times.hourly;
       update();
-      toast('✅ 已从 Open-Meteo 实时刷新全部数据');
+      if (!silent) toast('✅ 已从 Open-Meteo 实时刷新全部数据');
     } catch (e) {
       console.warn('刷新失败', e);
-      toast('⚠️ 刷新失败，仍显示最近缓存（' + e.message + '）');
+      if (!silent) toast('⚠️ 刷新失败，仍显示最近缓存（' + e.message + '）');
     } finally {
       S.refreshing = false;
       btn.disabled = false; btn.textContent = '↻ 刷新';
@@ -965,6 +965,8 @@
     document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) m.classList.remove('open'); }));
     update();
     evalSubs();
+    // 数据自动更新（方案 A①）：打开页面 1.5s 后静默刷新——访客永远看到当天数据；失败静默回退内置快照
+    setTimeout(() => refreshData(true), 1500);
   }
   document.addEventListener('DOMContentLoaded', init);
 })();
