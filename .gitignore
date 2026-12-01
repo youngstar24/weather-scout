@@ -2,3 +2,5 @@
 .zcode-site.json
 kv-payload.json
 .pages-deploy/
+.runkey
+kv-runkey.json

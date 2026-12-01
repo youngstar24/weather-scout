@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>追景地图 WeatherScout · 全国天气预测地图 Demo</title>
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="css/style.css?v=11">
+<link rel="stylesheet" href="css/style.css?v=12">
 
 </head>
 <body>
@@ -122,13 +122,24 @@
   <button id="fDone" class="fdone" type="button">完成 · 共 0 个目的地命中</button>
 </div>
 
+<div id="bootOverlay">
+  <div class="boot-inner">
+    <div class="boot-logo">🏔️</div>
+    <div class="boot-t1">追景地图 WeatherScout</div>
+    <div class="boot-t2" id="bootTip">正在加载最新天气数据…</div>
+    <div class="boot-bar"><i></i></div>
+    <div class="boot-error" id="bootError" hidden></div>
+    <button class="boot-retry" id="bootRetry" type="button" hidden>重新加载</button>
+  </div>
+</div>
+
 <div id="toast"></div>
 
 <script src="vendor/leaflet/leaflet.js"></script>
-<script src="data/provinces.js?v=11"></script>
-<script src="data/ws-data.js?v=11"></script>
-<script src="data/ws-cache.js?v=11"></script>
-<script src="js/ws-model.js?v=11"></script>
-<script src="js/ws-app.js?v=11"></script>
+<script src="data/provinces.js?v=12"></script>
+<script src="data/ws-data.js?v=12"></script>
+<script src="data/ws-cache.js?v=12"></script>
+<script src="js/ws-model.js?v=12"></script>
+<script src="js/ws-app.js?v=12d"></script>
 </body>
 </html>

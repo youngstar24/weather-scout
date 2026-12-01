@@ -47,13 +47,18 @@ export default {
   async fetch(request, env) {
     const u = new URL(request.url);
     if (u.pathname === '/run') {
+      // 鉴权：密钥存 KV（wx:runkey），不进代码仓库；仅持有者可手动触发
+      const secret = await env.WX_KV.get('wx:runkey');
+      if (!secret || u.searchParams.get('key') !== secret) {
+        return new Response('forbidden', { status: 403 });
+      }
       try {
         await refresh(env);
         return new Response('refreshed at ' + new Date().toISOString());
       } catch (e) {
-        return new Response('refresh failed: ' + String(e && e.message || e), { status: 500 });
+        return new Response('refresh failed', { status: 500 });
       }
     }
-    return new Response('wx-refresher: cron ' + (env.CRON_STATE || 'ok'));
+    return new Response('ok');
   },
 };

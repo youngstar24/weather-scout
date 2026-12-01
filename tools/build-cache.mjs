@@ -203,29 +203,11 @@ async function main() {
   const dailyMap = await fetchBatches(dailyLocs, `daily=${dailyQ}`, 90, 'daily');
   const hourlyMap = await fetchBatches(hourlyLocs, `daily=${dailyQ}&hourly=${hourlyQ}`, 45, 'daily+hourly');
 
-  // 4) 组装缓存
-  const wx = {};
-  for (const [id, rec] of dailyMap) {
-    wx[id] = { elev: rec.elev, daily: rec.daily };
-    const hh = hourlyMap.get(id);
-    if (hh) {
-      wx[id].hourly = hh.hourly;
-      wx[id].hourly.temperature_2m = hh.hourly.temperature_2m.map(v => round(v, 1));
-      wx[id].hourly.relative_humidity_2m = hh.hourly.relative_humidity_2m.map(v => (v === null ? null : Math.round(v)));
-      wx[id].hourly.precipitation_probability = hh.hourly.precipitation_probability.map(v => (v === null ? null : Math.round(v)));
-      wx[id].hourly.snowfall = hh.hourly.snowfall.map(v => round(v, 2));
-      wx[id].hourly.cloud_cover = hh.hourly.cloud_cover.map(v => (v === null ? null : Math.round(v)));
-      wx[id].hourly.cloud_cover_low = hh.hourly.cloud_cover_low.map(v => (v === null ? null : Math.round(v)));
-      wx[id].hourly.cloud_cover_mid = hh.hourly.cloud_cover_mid.map(v => (v === null ? null : Math.round(v)));
-      wx[id].hourly.visibility = hh.hourly.visibility.map(v => (v === null ? null : Math.round(v / 1000))); // m → km
-    }
-  }
-  // 逐小时坐标以 daily 批返回值为准（lat/lon 已含在 dailyMap）
-
+  // 4) 组装缓存（方案A：wx 天气数据不再进静态包——唯一来源为 /api/wx 云端快照；本文件仅保留网格元数据）
   const firstHourly = hourlyMap.values().next().value;
   const firstDaily = dailyMap.values().next().value;
   const cache = {
-    version: 1,
+    version: 2,
     generatedAt: new Date().toISOString(),
     timezone: TZ,
     forecastDays: FORECAST_DAYS,
@@ -245,7 +227,7 @@ async function main() {
       ...pois.map(p => ({ id: p.id, type: 'poi', name: p.name, prov: p.prov, lat: p.lat, lon: p.lon, type2: p.type, lp: p.lp, tags: p.tags })),
       ...cities.map(c => ({ id: c.id, type: 'city', name: c.name, prov: c.prov, lat: c.lat, lon: c.lon, type2: 'city', lp: 5, tags: [] })),
     ],
-    wx,
+    wx: {}, // 天气数据改为云端快照提供（见 README「数据更新规则」）
   };
 
   const js = `// 自动生成于 ${cache.generatedAt} —— 数据来源 Open-Meteo（真实抓取），请勿手改\nwindow.WS_CACHE = ${JSON.stringify(cache)};\n`;

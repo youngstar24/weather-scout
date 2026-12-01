@@ -32,15 +32,15 @@
 
   function wxOf(id) { return C.wx[id]; }
 
-  /** 候选位置（POI + 城市），带静态信息 */
+  /** 候选位置（POI + 城市）——静态定义，不依赖天气数据是否到位（抓取列表不能循环依赖 C.wx） */
   function locList() {
     const out = [];
     for (const p of D.pois) out.push({ ...p, kind: 'poi' });
     for (const c of D.cities) out.push({ ...c, kind: 'city', lp: 5, tags: [] });
-    return out.filter(l => wxOf(l.id));
+    return out;
   }
   function gridList() {
-    return C.grid.filter(g => g.land && wxOf(g.id));
+    return C.grid.filter(g => g.land);
   }
   function originLoc() { return locList().find(l => l.id === S.origin) || locList()[0]; }
 
@@ -930,8 +930,8 @@
     refreshState.source = 'live';
   }
 
-  async function refreshData(silent = false) {
-    if (S.refreshing) return;
+  async function refreshData(silent = false, boot = false) {
+    if (S.refreshing) return false;
     S.refreshing = true;
     const btn = $('#btnRefresh');
     btn.disabled = true; btn.textContent = '⏳ 抓取中…';
@@ -940,13 +940,16 @@
       try { await refreshFromEdge(); ok = true; } catch (e) { console.warn('云端快照不可用，改直连：', e.message); }
       if (!ok) await refreshFromUpstream();
       refreshState.failed = false;
-      update();
+      // 启动阶段由 bootWithCloudSnapshot 统一渲染，避免旧日期先闪现
+      if (!boot) { buildDateSheet(); update(); }
       if (!silent) toast(refreshState.source === 'edge' ? '✅ 已更新为云端快照（云端每 3 小时自动更新）' : '✅ 已从 Open-Meteo 实时刷新全部数据');
+      return true;
     } catch (e) {
       console.warn('刷新失败', e);
       refreshState.failed = true;
-      update();
+      if (!boot) update();
       if (!silent) toast('⚠️ 刷新失败，仍显示最近缓存（' + e.message + '）');
+      return false;
     } finally {
       S.refreshing = false;
       btn.disabled = false; btn.textContent = '↻ 刷新';
@@ -974,6 +977,7 @@
   }
 
   function update() {
+    if (!C.wx || !Object.keys(C.wx).length) return;
     renderChips();
     renderDateAxis();
     renderDateCap();
@@ -1015,7 +1019,6 @@
     // 触屏/移动端：日期胶囊 + 底部弹层；判定含手机横屏（pointer coarse）
     document.body.classList.toggle('touch', isTouch());
     window.addEventListener('resize', () => document.body.classList.toggle('touch', isTouch()));
-    buildDateSheet();
     buildFilterSheet();
     initSheets();
     initSubModal();
@@ -1027,26 +1030,55 @@
       renderCandidates(); renderEmpty(); drawMap(); renderLegend();
     });
     $('#sortBy').addEventListener('change', e => { S.sort = e.target.value; renderCandidates(); });
-    $('#btnRefresh').addEventListener('click', refreshData);
+    $('#btnRefresh').addEventListener('click', () => refreshData(false));
+    $('#bootRetry').addEventListener('click', () => bootWithCloudSnapshot());
     $('#btnAbout').addEventListener('click', () => $('#modalAbout').classList.add('open'));
     $('#footAbout').addEventListener('click', () => $('#modalAbout').classList.add('open'));
     $('#btnSubs').addEventListener('click', () => { renderSubs(); $('#modalSubs').classList.add('open'); evalSubs(); renderSubs(); });
     document.querySelectorAll('.modal .close').forEach(b => b.addEventListener('click', () => b.closest('.modal').classList.remove('open')));
     document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) m.classList.remove('open'); }));
-    update();
-    evalSubs();
-    // 数据自动更新：打开页面 1.5s 后静默刷新（云端快照 → 直连兜底）
-    // 失败时页脚变黄提示并提供重试；60 秒后自动重试一次
     $('#dataStamp').addEventListener('click', e => {
       if (e.target && e.target.id === 'stampRetry') refreshData(false);
     });
-    setTimeout(async () => {
-      await refreshData(true);
-      if (refreshState.failed && !refreshState.autoRetry) {
-        refreshState.autoRetry = 1;
-        setTimeout(() => refreshData(true), 60000);
-      }
-    }, 1500);
+    // 天气数据唯一来源：云端快照 /api/wx，失败降级直连 Open-Meteo。
+    // 真实数据就绪前保持加载态，不用静态包里的旧日期渲染，杜绝"旧数据闪现"。
+    bootWithCloudSnapshot();
+  }
+
+  /** 启动：等真实数据就绪后一次性渲染；慢加载只提示、不渲染；失败保留遮罩并提供重试 */
+  let bootDone = false;
+  async function bootWithCloudSnapshot() {
+    if (S.refreshing) return;
+    const boot = $('#bootOverlay');
+    const tip = $('#bootTip');
+    const err = $('#bootError');
+    const retry = $('#bootRetry');
+    if (retry) { retry.hidden = true; retry.disabled = true; }
+    if (err) { err.textContent = ''; err.hidden = true; }
+    if (tip) tip.textContent = '正在加载最新天气数据…';
+    const slowTimer = setTimeout(() => {
+      if (!bootDone && tip) tip.textContent = '网络较慢，正在尝试备用数据源…';
+    }, 8000);
+    let ok = false;
+    try { ok = await refreshData(true, true); }
+    catch (e) { console.warn('启动加载异常', e); }
+    clearTimeout(slowTimer);
+    if (ok) {
+      buildDateSheet();
+      update();
+      evalSubs();
+      bootDone = true;
+      requestAnimationFrame(() => boot && boot.classList.add('hide'));
+      return;
+    }
+    refreshState.failed = true;
+    if (tip) tip.textContent = '';
+    if (err) { err.textContent = '天气数据加载失败，请检查网络后重试'; err.hidden = false; }
+    if (retry) { retry.hidden = false; retry.disabled = false; }
+    if (!refreshState.autoRetry) {
+      refreshState.autoRetry = 1;
+      setTimeout(() => { if (!bootDone && !S.refreshing) bootWithCloudSnapshot(); }, 30000);
+    }
   }
   document.addEventListener('DOMContentLoaded', init);
 })();

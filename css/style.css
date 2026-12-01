@@ -185,6 +185,28 @@ body.touch #filterBar { display: none; }
   padding: 1px 8px; border-radius: 8px; cursor: pointer; margin-left: 2px;
 }
 
+/* ---------- 启动遮罩（等待云端快照，杜绝旧数据闪现） ---------- */
+#bootOverlay {
+  position: fixed; inset: 0; z-index: 2000; background: linear-gradient(160deg, #12203c 0%, #0a1428 75%);
+  display: flex; align-items: center; justify-content: center;
+  transition: opacity .35s, visibility .35s;
+}
+#bootOverlay.hide { opacity: 0; visibility: hidden; pointer-events: none; }
+.boot-inner { text-align: center; color: #c8d6ea; }
+.boot-logo { font-size: 42px; }
+.boot-t1 { font-size: 20px; font-weight: 700; color: #fff; margin: 10px 0 4px; }
+.boot-t2 { font-size: 12px; color: #8fa8c7; margin-bottom: 18px; }
+.boot-bar { width: 200px; height: 4px; border-radius: 2px; background: rgba(120,180,255,.15); margin: 0 auto; overflow: hidden; position: relative; }
+.boot-bar i { position: absolute; left: -40%; width: 40%; height: 100%; border-radius: 2px; background: #2b6cb0; animation: bootSlide 1.1s infinite; }
+@keyframes bootSlide { 0% { left: -40%; } 100% { left: 100%; } }
+.boot-error { color: #ffb4b4; font-size: 12px; line-height: 1.6; margin-top: 14px; }
+.boot-retry {
+  margin-top: 12px; padding: 8px 20px; border: 1px solid rgba(120,180,255,.45); border-radius: 999px;
+  background: rgba(43,108,176,.25); color: #dbe9ff; font-size: 13px; cursor: pointer;
+}
+.boot-retry:hover { background: rgba(43,108,176,.45); }
+.boot-error[hidden], .boot-retry[hidden] { display: none; }
+
 /* ---------- 详情抽屉 ---------- */
 .drawer {
   position: fixed; top: 0; right: 0; bottom: 0; width: 600px; max-width: 95vw;
