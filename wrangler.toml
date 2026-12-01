@@ -1,0 +1,12 @@
+# Cloudflare Worker（Cron 定时抓取天气写入 KV）
+# Workers Builds 连接本仓库时读取此配置：npx wrangler deploy 自动创建/更新 worker、绑定 KV、配置 Cron
+name = "wx-refresher"
+main = "worker/wx-refresher.js"
+compatibility_date = "2026-11-22"
+
+[triggers]
+crons = ["13 */3 * * *"] # UTC，每 3 小时的第 13 分（避开整点高峰）；北京 01:13/04:13/07:13…
+
+[[kv_namespaces]]
+binding = "WX_KV"
+id = "df7aebf4d4ba49b98e331cb0c6cfe86b"
