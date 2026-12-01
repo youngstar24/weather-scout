@@ -27,8 +27,8 @@
   try { S.subs = JSON.parse(localStorage.getItem('wsSubs') || '[]'); } catch (e) { S.subs = []; }
 
   /* ================= 数据访问 ================= */
-  const dailyTime = C.dailyTime;           // 16 个 ISO 日期
-  const hourlyTime = C.hourlyTime;         // 384 个 ISO 小时
+  let dailyTime = C.dailyTime;             // 16 个 ISO 日期（刷新后可重绑定）
+  let hourlyTime = C.hourlyTime;           // 384 个 ISO 小时
 
   function wxOf(id) { return C.wx[id]; }
 
@@ -890,8 +890,8 @@
     if (Object.keys(newWx).length < hourlyLocs.length) throw new Error('edge data incomplete');
     C.wx = newWx;
     C.generatedAt = meta.fetchedAt; // 显示云端抓取时间（北京时间格式化在页脚）
-    if (times.daily) C.dailyTime = times.daily;
-    if (times.hourly) C.hourlyTime = times.hourly;
+    if (times.daily) { C.dailyTime = times.daily; dailyTime = times.daily; }
+    if (times.hourly) { C.hourlyTime = times.hourly; hourlyTime = times.hourly; }
     refreshState.source = 'edge';
   }
 
@@ -925,8 +925,8 @@
     }
     C.wx = newWx;
     C.generatedAt = new Date().toISOString();
-    if (times.daily) C.dailyTime = times.daily;
-    if (times.hourly) C.hourlyTime = times.hourly;
+    if (times.daily) { C.dailyTime = times.daily; dailyTime = times.daily; }
+    if (times.hourly) { C.hourlyTime = times.hourly; hourlyTime = times.hourly; }
     refreshState.source = 'live';
   }
 
