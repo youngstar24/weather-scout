@@ -839,9 +839,96 @@
       <p>依《气象法》公众气象预报由气象台站统一发布；本页为基于公开气象数据的出行参考/概率分析，注明数据来源，不冒充官方预报，不发布灾害预警。数据仅供出行决策参考，据此出行风险自担。商用前需评估 Open-Meteo 商业授权与地图审图合规。</p>`;
   }
 
-  /* ================= 刷新数据（客户端直连 Open-Meteo） ================= */
+  /* ================= 数据刷新：① 云端 KV 快照（CF 边缘）→ ② 直连 Open-Meteo → ③ 内置快照 ================= */
   const DAILY_VARS = ['weather_code', 'temperature_2m_max', 'temperature_2m_min', 'apparent_temperature_max', 'apparent_temperature_min', 'precipitation_probability_max', 'precipitation_sum', 'snowfall_sum', 'sunrise', 'sunset', 'uv_index_max'];
   const HOURLY_VARS = ['temperature_2m', 'relative_humidity_2m', 'precipitation_probability', 'snowfall', 'cloud_cover', 'cloud_cover_low', 'cloud_cover_mid', 'visibility'];
+  const refreshState = { failed: false, autoRetry: 0, source: null }; // source: 'edge'（云端快照）| 'live'（直连）
+  const chunkArr = (arr, n) => { const o = []; for (let i = 0; i < arr.length; i += n) o.push(arr.slice(i, i + n)); return o; };
+
+  /** 将 Open-Meteo 单个位置响应组装进缓存（edge 与直连共用） */
+  function applyWeatherItem(target, item, id, withHourly) {
+    const rec = { elev: item.elevation, daily: {} };
+    for (const v of DAILY_VARS) rec.daily[v] = item.daily[v];
+    if (withHourly && item.hourly) {
+      rec.hourly = {};
+      for (const v of HOURLY_VARS) rec.hourly[v] = item.hourly[v];
+      rec.hourly.visibility = rec.hourly.visibility.map(v => v === null ? null : Math.round(v / 1000));
+    }
+    target[id] = rec;
+  }
+
+  /** ① 云端定时快照（/api/wx，Cloudflare 边缘每 3 小时更新；不含 GitHub 提交） */
+  async function refreshFromEdge() {
+    const metaRes = await fetch('/api/wx?meta=1', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+    if (!metaRes.ok) throw new Error('edge meta HTTP ' + metaRes.status);
+    const meta = await metaRes.json();
+    if (!meta || !meta.fetchedAt) throw new Error('edge meta empty');
+    const hourlyLocs = locList().map(l => ({ id: l.id, lat: l.lat, lon: l.lon }));
+    const dailyLocs = [...hourlyLocs, ...gridList().map(g => ({ id: g.id, lat: g.lat, lon: g.lon }))];
+    const newWx = {};
+    const times = { daily: null, hourly: null };
+    const groupsD = chunkArr(dailyLocs, 90);
+    for (let gi = 0; gi < groupsD.length; gi++) {
+      const res = await fetch(`/api/wx?d=${gi}`, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
+      if (!res.ok) throw new Error('edge d' + gi + ' HTTP ' + res.status);
+      const data = await res.json();
+      data.forEach((item, i) => {
+        if (!times.daily && item.daily && item.daily.time) times.daily = item.daily.time;
+        applyWeatherItem(newWx, item, groupsD[gi][i].id, false);
+      });
+    }
+    const groupsH = chunkArr(hourlyLocs, 45);
+    for (let gi = 0; gi < groupsH.length; gi++) {
+      const res = await fetch(`/api/wx?h=${gi}`, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
+      if (!res.ok) throw new Error('edge h' + gi + ' HTTP ' + res.status);
+      const data = await res.json();
+      data.forEach((item, i) => {
+        if (!times.hourly && item.hourly && item.hourly.time) times.hourly = item.hourly.time;
+        applyWeatherItem(newWx, item, groupsH[gi][i].id, true);
+      });
+    }
+    if (Object.keys(newWx).length < hourlyLocs.length) throw new Error('edge data incomplete');
+    C.wx = newWx;
+    C.generatedAt = meta.fetchedAt; // 显示云端抓取时间（北京时间格式化在页脚）
+    if (times.daily) C.dailyTime = times.daily;
+    if (times.hourly) C.hourlyTime = times.hourly;
+    refreshState.source = 'edge';
+  }
+
+  /** ② 直连 Open-Meteo（兜底路径，兼容 file:// 本地与云端不可用时） */
+  async function refreshFromUpstream() {
+    const hourlyLocs = locList();
+    const dailyLocs = [...hourlyLocs.map(l => ({ id: l.id, lat: l.lat, lon: l.lon })), ...gridList().map(g => ({ id: g.id, lat: g.lat, lon: g.lon }))];
+    const common = `timezone=Asia%2FShanghai&forecast_days=16`;
+    const newWx = {};
+    const times = { daily: null, hourly: null };
+    const fetchBatch = async (g, withHourly) => {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${g.map(p => p.lat).join(',')}&longitude=${g.map(p => p.lon).join(',')}&daily=${DAILY_VARS.join(',')}${withHourly ? '&hourly=' + HOURLY_VARS.join(',') : ''}&${common}`;
+      let data = await fetch(url, { signal: AbortSignal.timeout(60000) });
+      if (!data.ok) throw new Error('HTTP ' + data.status);
+      data = await data.json();
+      if (!Array.isArray(data)) data = [data];
+      data.forEach((item, i) => {
+        if (!times.daily && item.daily && item.daily.time) times.daily = item.daily.time;
+        if (!times.hourly && item.hourly && item.hourly.time) times.hourly = item.hourly.time;
+        applyWeatherItem(newWx, item, g[i].id, withHourly);
+      });
+    };
+    await runBatches(dailyLocs, false);
+    await runBatches(hourlyLocs.map(l => ({ id: l.id, lat: l.lat, lon: l.lon })), true);
+    async function runBatches(locs, withHourly) {
+      const groups = chunkArr(locs, withHourly ? 45 : 90);
+      let next = 0;
+      await Promise.all(Array.from({ length: 3 }, async () => {
+        while (next < groups.length) { const gi = next++; await fetchBatch(groups[gi], withHourly); }
+      }));
+    }
+    C.wx = newWx;
+    C.generatedAt = new Date().toISOString();
+    if (times.daily) C.dailyTime = times.daily;
+    if (times.hourly) C.hourlyTime = times.hourly;
+    refreshState.source = 'live';
+  }
 
   async function refreshData(silent = false) {
     if (S.refreshing) return;
@@ -849,48 +936,16 @@
     const btn = $('#btnRefresh');
     btn.disabled = true; btn.textContent = '⏳ 抓取中…';
     try {
-      const hourlyLocs = locList();
-      const dailyLocs = [...hourlyLocs.map(l => ({ id: l.id, lat: l.lat, lon: l.lon })), ...gridList().map(g => ({ id: g.id, lat: g.lat, lon: g.lon }))];
-      const common = `timezone=Asia%2FShanghai&forecast_days=16`;
-      const chunk = (arr, n) => { const o = []; for (let i = 0; i < arr.length; i += n) o.push(arr.slice(i, i + n)); return o; };
-      const newWx = {};
-      const times = { daily: null, hourly: null };
-      const fetchBatch = async (g, vars, withHourly) => {
-        const url = `https://api.open-meteo.com/v1/forecast?latitude=${g.map(p => p.lat).join(',')}&longitude=${g.map(p => p.lon).join(',')}&daily=${DAILY_VARS.join(',')}${withHourly ? '&hourly=' + HOURLY_VARS.join(',') : ''}&${common}`;
-        let data = await fetch(url, { signal: AbortSignal.timeout(60000) });
-        if (!data.ok) throw new Error('HTTP ' + data.status);
-        data = await data.json();
-        if (!Array.isArray(data)) data = [data];
-        data.forEach((item, i) => {
-          if (!times.daily && item.daily && item.daily.time) times.daily = item.daily.time;
-          if (!times.hourly && item.hourly && item.hourly.time) times.hourly = item.hourly.time;
-          const rec = { elev: item.elevation, daily: {} };
-          for (const v of DAILY_VARS) rec.daily[v] = item.daily[v];
-          if (withHourly && item.hourly) {
-            rec.hourly = {};
-            for (const v of HOURLY_VARS) rec.hourly[v] = item.hourly[v];
-            rec.hourly.visibility = rec.hourly.visibility.map(v => v === null ? null : Math.round(v / 1000));
-          }
-          newWx[g[i].id] = rec;
-        });
-      };
-      const runBatches = async (locs, withHourly) => {
-        const groups = chunk(locs, withHourly ? 45 : 90);
-        let next = 0;
-        await Promise.all(Array.from({ length: 3 }, async () => {
-          while (next < groups.length) { const gi = next++; await fetchBatch(groups[gi], null, withHourly); }
-        }));
-      };
-      await runBatches(dailyLocs, false);
-      await runBatches(hourlyLocs.map(l => ({ id: l.id, lat: l.lat, lon: l.lon })), true);
-      C.wx = newWx;
-      C.generatedAt = new Date().toISOString();
-      if (times.daily) C.dailyTime = times.daily;
-      if (times.hourly) C.hourlyTime = times.hourly;
+      let ok = false;
+      try { await refreshFromEdge(); ok = true; } catch (e) { console.warn('云端快照不可用，改直连：', e.message); }
+      if (!ok) await refreshFromUpstream();
+      refreshState.failed = false;
       update();
-      if (!silent) toast('✅ 已从 Open-Meteo 实时刷新全部数据');
+      if (!silent) toast(refreshState.source === 'edge' ? '✅ 已更新为云端快照（云端每 3 小时自动更新）' : '✅ 已从 Open-Meteo 实时刷新全部数据');
     } catch (e) {
       console.warn('刷新失败', e);
+      refreshState.failed = true;
+      update();
       if (!silent) toast('⚠️ 刷新失败，仍显示最近缓存（' + e.message + '）');
     } finally {
       S.refreshing = false;
@@ -928,7 +983,13 @@
     renderCandidates();
     renderEmpty();
     updateFilterHit();
-    $('#dataStamp').textContent = `数据更新：${bjTime(C.generatedAt)}（北京时间）· Open-Meteo 真实抓取`;
+    $('#dataStamp').classList.toggle('stale', refreshState.failed);
+    const srcNote = refreshState.failed
+      ? '⚠ 实时更新未成功（网络可能波动） · <button class="stamp-retry" id="stampRetry" type="button">点此重试</button>'
+      : refreshState.source === 'edge' ? '云端快照（每 3 小时自动更新）'
+      : refreshState.source === 'live' ? 'Open-Meteo 实时抓取'
+      : 'Open-Meteo 真实抓取';
+    $('#dataStamp').innerHTML = `数据更新：${bjTime(C.generatedAt)}（北京时间）· ${srcNote}`;
     if (S.drawerLoc && $('#drawer').classList.contains('open')) openDetail(S.drawerLoc);
   }
 
@@ -974,8 +1035,18 @@
     document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) m.classList.remove('open'); }));
     update();
     evalSubs();
-    // 数据自动更新（方案 A①）：打开页面 1.5s 后静默刷新——访客永远看到当天数据；失败静默回退内置快照
-    setTimeout(() => refreshData(true), 1500);
+    // 数据自动更新：打开页面 1.5s 后静默刷新（云端快照 → 直连兜底）
+    // 失败时页脚变黄提示并提供重试；60 秒后自动重试一次
+    $('#dataStamp').addEventListener('click', e => {
+      if (e.target && e.target.id === 'stampRetry') refreshData(false);
+    });
+    setTimeout(async () => {
+      await refreshData(true);
+      if (refreshState.failed && !refreshState.autoRetry) {
+        refreshState.autoRetry = 1;
+        setTimeout(() => refreshData(true), 60000);
+      }
+    }, 1500);
   }
   document.addEventListener('DOMContentLoaded', init);
 })();

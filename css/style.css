@@ -179,6 +179,11 @@ body.touch #filterBar { display: none; }
   border-top: 1px solid #e3e8ee; display: flex; justify-content: space-between; gap: 10px; flex-shrink: 0;
 }
 .linklike { border: none; background: none; color: #2b6cb0; font-size: 11px; padding: 0; text-decoration: underline; }
+#dataStamp.stale { color: #b7791f; }
+.stamp-retry {
+  border: 1px solid #b7791f; background: #fdf3d8; color: #8a610f; font-size: 11px;
+  padding: 1px 8px; border-radius: 8px; cursor: pointer; margin-left: 2px;
+}
 
 /* ---------- 详情抽屉 ---------- */
 .drawer {
