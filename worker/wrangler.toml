@@ -1,7 +1,7 @@
 # Cloudflare Worker（Cron 定时抓取天气写入 KV）
-# Workers Builds 连接本仓库时读取此配置：npx wrangler deploy 自动创建/更新 worker、绑定 KV、配置 Cron
+# Workers Builds 构建根目录设为 worker/：npx wrangler deploy 自动创建/更新 worker、绑定 KV、配置 Cron
 name = "wx-refresher"
-main = "worker/wx-refresher.js"
+main = "wx-refresher.js"
 compatibility_date = "2026-11-22"
 
 [triggers]
